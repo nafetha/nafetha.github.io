@@ -81,6 +81,10 @@ h3 small{font-weight:400;color:var(--muted);font-size:12px}
 .ghost{width:100%;border:0;border-radius:16px;padding:14px;font-family:inherit;font-size:15px;font-weight:600;color:var(--muted);background:#f2f7f6;cursor:pointer;margin-top:8px}
 .warn{font-size:13px;color:var(--muted);line-height:1.8;margin:0 0 12px}
 input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#lock{z-index:40}
+#lock .panel{height:100%;max-height:none;border-radius:0;display:flex;flex-direction:column;justify-content:center;padding:28px 20px}
+#lock .brand{font-size:24px;color:#0f766e;text-align:center}
+.lockmsg{text-align:center;color:#7d8b89;font-size:14px;line-height:1.9;margin:12px 0 18px;min-height:44px}
 </style>
 </head>
 <body>
@@ -147,10 +151,25 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
   </div>
 </div>
 
+<div class="sheet" id="lock">
+  <div class="panel">
+    <div class="brand">محفظتي <small style="color:#7d8b89;font-size:14px">· نافذة</small></div>
+    <p class="lockmsg" id="lockMsg">اكتب الباسورد عشان تفتح المحفظة</p>
+    <div class="fld"><label>الباسورد</label><input id="pw1" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="fld" id="pwWrap2" style="display:none"><label>تأكيد الباسورد</label><input id="pw2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <button class="save" id="lockGo">فتح</button>
+    <button class="ghost" id="lockBio" style="display:none">فتح بالبصمة</button>
+    <button class="ghost" id="lockSkip" style="display:none">بعدين</button>
+  </div>
+</div>
+
 <div class="sheet" id="menu">
   <div class="panel">
     <h4><span>إعدادات</span><button id="menuClose">✕</button></h4>
     <p class="warn" id="storeInfo"></p>
+    <button class="ghost" id="pwBtn">تغيير الباسورد</button>
+    <button class="ghost" id="bioBtn">قفل بالبصمة</button>
+    <button class="ghost" id="lockNowBtn">اقفل المحفظة دلوقتي</button>
     <button class="danger" id="wipeBtn">تصفير كل البيانات</button>
     <button class="ghost" id="menuNo">إلغاء</button>
   </div>
@@ -323,7 +342,86 @@ el('wipeBtn').onclick=function(){
   el('menu').classList.remove('on');
   ask('تصفير كل البيانات؟','كل الحركات هتتشال، ومش هينفع نرجّعها.',function(){data=[];save();render();});
 };
+var LK={locked:false,setup:false,bioAvail:false,bioOn:true};
+function lkGet(k,d){try{var v=(window.AndroidStore?AndroidStore.get(k):(localStorage.getItem(k)||''));return (v===''||v===null)?d:v;}catch(e){return d;}}
+function lkSet(k,v){try{if(window.AndroidStore)AndroidStore.set(k,v);else localStorage.setItem(k,v);}catch(e){}}
+function lockShow(){document.getElementById('lock').classList.add('on');}
+function lockHide(){document.getElementById('lock').classList.remove('on');}
+function lockInit(){
+  LK.bioAvail=false;
+  try{LK.bioAvail=!!(window.AndroidLock&&AndroidLock.hasBiometric());}catch(e){}
+  LK.bioOn=(lkGet('bio_on','1')!=='0');
+  var has=false;
+  try{has=!!(window.AndroidLock&&AndroidLock.hasPassword());}catch(e){}
+  if(!window.AndroidLock){lockHide();return;}
+  if(!has){setupStart(true);return;}
+  lockNow();
+}
+function setupStart(first){
+  LK.setup=true;
+  document.getElementById('lockMsg').textContent=first?'اعمل باسوورد للمحفظة (4 حروف أو أرقام على الأقل)':'اكتب الباسورد الجديد';
+  document.getElementById('pwWrap2').style.display='block';
+  document.getElementById('lockGo').textContent='حفظ';
+  document.getElementById('lockBio').style.display='none';
+  document.getElementById('lockSkip').style.display=first?'block':'none';
+  document.getElementById('pw1').value='';
+  document.getElementById('pw2').value='';
+  lockShow();
+}
+function lockNow(){
+  LK.setup=false;LK.locked=true;
+  document.getElementById('lockMsg').textContent='اكتب الباسورد عشان تفتح المحفظة';
+  document.getElementById('pwWrap2').style.display='none';
+  document.getElementById('lockSkip').style.display='none';
+  document.getElementById('lockGo').textContent='فتح';
+  document.getElementById('pw1').value='';
+  document.getElementById('pw2').value='';
+  document.getElementById('lockBio').style.display=(LK.bioAvail&&LK.bioOn)?'block':'none';
+  lockShow();
+  if(LK.bioAvail&&LK.bioOn){setTimeout(function(){try{AndroidLock.promptBiometric();}catch(e){}},450);}
+}
+function unlocked(){LK.locked=false;lockHide();}
+window.onBioOk=function(){unlocked();};
+window.onBioFail=function(){document.getElementById('lockMsg').textContent='البصمة مجابتش، اكتب الباسورد';};
+document.getElementById('lockBio').onclick=function(){try{AndroidLock.promptBiometric();}catch(e){}};
+document.getElementById('lockGo').onclick=function(){
+  var p1=document.getElementById('pw1').value;
+  var m=document.getElementById('lockMsg');
+  if(LK.setup){
+    var p2=document.getElementById('pw2').value;
+    if(p1.length<4){m.textContent='الباسورد لازم 4 حروف أو أرقام على الأقل';return;}
+    if(p1!==p2){m.textContent='الباسوردين مش زي بعض';return;}
+    try{AndroidLock.setPassword(p1);}catch(e){}
+    LK.bioOn=LK.bioAvail;lkSet('bio_on',LK.bioAvail?'1':'0');
+    unlocked();return;
+  }
+  var ok=false;
+  try{ok=AndroidLock.checkPassword(p1);}catch(e){}
+  if(ok){unlocked();}
+  else{m.textContent='الباسورد غلط، جرب تاني';document.getElementById('pw1').value='';}
+};
+document.getElementById('lockSkip').onclick=function(){unlocked();};
+document.addEventListener('visibilitychange',function(){
+  var has=false;try{has=!!(window.AndroidLock&&AndroidLock.hasPassword());}catch(e){}
+  if(document.hidden){if(!LK.setup&&has)LK.locked=true;}
+  else if(LK.locked){lockNow();}
+});
+var _menuOpen=document.getElementById('menuBtn').onclick;
+document.getElementById('menuBtn').onclick=function(){
+  var b=document.getElementById('bioBtn');
+  b.textContent='قفل بالبصمة: '+(LK.bioAvail?(LK.bioOn?'مفتوح':'مقفول'):'مش متاح');
+  _menuOpen();
+};
+document.getElementById('pwBtn').onclick=function(){document.getElementById('menu').classList.remove('on');setupStart(false);};
+document.getElementById('bioBtn').onclick=function(){
+  if(!LK.bioAvail)return;
+  LK.bioOn=!LK.bioOn;lkSet('bio_on',LK.bioOn?'1':'0');
+  this.textContent='قفل بالبصمة: '+(LK.bioOn?'مفتوح':'مقفول');
+};
+document.getElementById('lockNowBtn').onclick=function(){document.getElementById('menu').classList.remove('on');lockNow();};
+lockInit();
 render();
+
 </script>
 </body>
 </html>
